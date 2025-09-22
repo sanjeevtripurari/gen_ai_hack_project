@@ -1,0 +1,81 @@
+## Cloud Run Deployment (SQLite)
+
+### Dockerfile (SQLite-ready for Cloud Run)
+```dockerfile
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY cement_plant_control_system/requirements.txt /app/cement_plant_control_system/requirements.txt
+RUN pip install --no-cache-dir -r /app/cement_plant_control_system/requirements.txt
+
+# Copy project
+COPY . /app
+
+# Default runtime for Cloud Run; honors $PORT (defaults to 8000)
+ENV STORAGE_BACKEND=sqlite
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn cement_plant_control_system.mcp_server.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+```
+
+### Push to Docker Hub
+
+Replace the username and repo with your own if different.
+
+```bash
+docker login -u sanjeevtripurari
+docker build -t gen-ai-hack-project:local .
+docker tag gen-ai-hack-project:local docker.io/sanjeevtripurari/gen-ai-hack-project:latest
+docker push docker.io/sanjeevtripurari/gen-ai-hack-project:latest
+```
+
+Alternative (Cloud Run-friendly linux/amd64 push in one step):
+
+```bash
+docker buildx create --use
+docker buildx build --platform linux/amd64 -t docker.io/sanjeevtripurari/gen-ai-hack-project:latest --push .
+```
+
+### Deploy to Google Cloud Run (Free tier, 1 instance, us-central1)
+
+Project: tribal-terra-122407
+
+```bash
+gcloud auth login
+gcloud config set project tribal-terra-122407
+gcloud services enable run.googleapis.com
+```
+
+```bash
+gcloud run deploy gen-ai-hack-project \
+  --image=docker.io/sanjeevtripurari/gen-ai-hack-project:latest \
+  --platform=managed \
+  --region=us-central1 \
+  --allow-unauthenticated \
+  --port=8000 \
+  --min-instances=0 \
+  --max-instances=1 \
+  --set-env-vars=STORAGE_BACKEND=sqlite,SQLITE_PATH=/tmp/mcp.db \
+  --memory=512Mi \
+  --cpu=1
+```
+
+Retrieve service URL:
+
+```bash
+gcloud run services describe gen-ai-hack-project \
+  --region=us-central1 \
+  --format='value(status.url)'
+```
+
+Then open the printed URL and append `/dashboard`.
+
+
